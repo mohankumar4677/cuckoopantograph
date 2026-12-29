@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G0665 — Cuckoo Pantograph</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <header id="hud">
+      <div class="hud-group">
+        <span class="hud-label">BLUEPRINTS</span>
+        <span id="hud-blueprints" class="hud-value">0</span>
+      </div>
+      <div class="hud-group">
+        <span class="hud-label">SCORE</span>
+        <span id="hud-score" class="hud-value">0</span>
+      </div>
+      <div class="hud-group">
+        <span class="hud-label">PHASE</span>
+        <span id="hud-phase" class="hud-value phase-expansion">EXPANSION</span>
+      </div>
+      <div class="hud-group">
+        <span class="hud-label">INTEGRITY</span>
+        <span id="hud-integrity" class="hud-value">3 / 3</span>
+      </div>
+    </header>
+
+    <main id="canvas-wrap">
+      <canvas id="game-canvas" width="960" height="580"></canvas>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <p class="eyebrow">CLOCKMAKER'S ATTIC // RIG G0665</p>
+          <h1>CUCKOO PANTOGRAPH</h1>
+          <p class="subtitle">
+            Scale linked pantograph arms to trace miniature blueprints onto the giant attic wall
+            as ambient temperature cycles between <strong>Expansion</strong> and <strong>Contraction</strong>.
+            Dodge unsynchronized cuckoo weights before they block your route.
+          </p>
+          <ul class="controls-list">
+            <li><kbd>WASD</kbd> / <kbd>Arrows</kbd> — Move pantograph rig</li>
+            <li><kbd>Space</kbd> or <kbd>Hold Click</kbd> — Engage brass stylus &amp; trace nodes</li>
+            <li><kbd>Q</kbd> / <kbd>E</kbd> — Fine-tune linkage scale</li>
+          </ul>
+          <button id="start-btn" type="button">START RIG</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

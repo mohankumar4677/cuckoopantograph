@@ -1,0 +1,414 @@
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("game-canvas");
+  const ctx = canvas.getContext("2d");
+
+  const overlay = document.getElementById("overlay");
+  const startBtn = document.getElementById("start-btn");
+  const hudBlueprints = document.getElementById("hud-blueprints");
+  const hudScore = document.getElementById("hud-score");
+  const hudPhase = document.getElementById("hud-phase");
+  const hudIntegrity = document.getElementById("hud-integrity");
+
+  const W = canvas.width;
+  const H = canvas.height;
+
+  const keys = new Set();
+  let pointerDown = false;
+  let rafId = null;
+  let lastTime = 0;
+
+  const state = {
+    running: false,
+    gameOver: false,
+    time: 0,
+    score: 0,
+    blueprintsCompleted: 0,
+    integrity: 3,
+    maxIntegrity: 3,
+    invulnTimer: 0,
+    tempCycle: 0, // -1 (contraction) .. +1 (expansion)
+    chimePulse: 0,
+    player: {
+      x: 220,
+      y: H * 0.55,
+      vx: 0,
+      vy: 0,
+      radius: 15,
+      linkageScale: 1.0,
+      tracing: false,
+    },
+    nodes: [],
+    nextNodeIndex: 0,
+    weights: [],
+    particles: [],
+  };
+
+  function spawnBlueprint(level) {
+    const count = Math.min(8, 4 + Math.floor(level / 2));
+    const nodes = [];
+    const marginX = 280;
+    const usableW = W - marginX - 70;
+    const minY = 95;
+    const maxY = H - 85;
+
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0.5 : i / (count - 1);
+      const x = marginX + t * usableW + (Math.random() - 0.5) * 44;
+      const y = minY + Math.random() * (maxY - minY);
+      nodes.push({
+        x: Math.max(marginX, Math.min(W - 60, x)),
+        y,
+        traced: false,
+        pulse: Math.random() * Math.PI * 2,
+      });
+    }
+    state.nodes = nodes;
+    state.nextNodeIndex = 0;
+  }
+
+  function spawnWeights(level) {
+    const count = Math.min(9, 3 + level);
+    const weights = [];
+    for (let i = 0; i < count; i++) {
+      const laneX = 250 + ((W - 310) * (i + 0.5)) / count;
+      weights.push({
+        anchorX: laneX,
+        x: laneX,
+        y: 80 + Math.random() * (H - 180),
+        baseY: 110 + Math.random() * (H - 220),
+        ampY: 90 + Math.random() * 110,
+        swayAmp: 18 + Math.random() * 24,
+        speed: 1.3 + Math.random() * 1.4 + level * 0.12,
+        phase: Math.random() * Math.PI * 2,
+        radius: 17 + (i % 2) * 4,
+      });
+    }
+    state.weights = weights;
+  }
+
+  function emitParticles(x, y, color, count = 12) {
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const speed = 45 + Math.random() * 110;
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0.45 + Math.random() * 0.35,
+        maxLife: 0.8,
+        color,
+        size: 2 + Math.random() * 2.5,
+      });
+    }
+  }
+
+  function resetGame() {
+    state.running = true;
+    state.gameOver = false;
+    state.time = 0;
+    state.score = 0;
+    state.blueprintsCompleted = 0;
+    state.integrity = state.maxIntegrity;
+    state.invulnTimer = 0;
+    state.chimePulse = 0;
+    state.particles = [];
+    state.player.x = 180;
+    state.player.y = H * 0.55;
+    state.player.linkageScale = 1.0;
+    state.player.tracing = false;
+
+    spawnBlueprint(0);
+    spawnWeights(0);
+    updateHud();
+  }
+
+  function updateHud() {
+    hudBlueprints.textContent = String(state.blueprintsCompleted);
+    hudScore.textContent = String(Math.floor(state.score));
+    hudIntegrity.textContent = `${state.integrity} / ${state.maxIntegrity}`;
+
+    const isExpansion = state.tempCycle >= 0;
+    hudPhase.textContent = isExpansion ? "EXPANSION" : "CONTRACTION";
+    hudPhase.classList.toggle("phase-expansion", isExpansion);
+    hudPhase.classList.toggle("phase-contraction", !isExpansion);
+  }
+
+  function update(dt) {
+    if (!state.running) return;
+
+    state.time += dt;
+    state.tempCycle = Math.sin(state.time * 0.45);
+    if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
+    if (state.chimePulse > 0) state.chimePulse = Math.max(0, state.chimePulse - dt * 1.6);
+
+    // Linkage scale control (Q / E)
+    if (keys.has("KeyQ")) state.player.linkageScale = Math.max(0.7, state.player.linkageScale - dt * 0.8);
+    if (keys.has("KeyE")) state.player.linkageScale = Math.min(1.45, state.player.linkageScale + dt * 0.8);
+
+    // Movement affected by thermal phase
+    const thermalSpeedMod = state.tempCycle >= 0 ? 1.12 : 0.88;
+    const speed = 240 * thermalSpeedMod;
+    let dx = 0;
+    let dy = 0;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) dy -= 1;
+    if (keys.has("KeyS") || keys.has("ArrowDown")) dy += 1;
+    if (keys.has("KeyA") || keys.has("ArrowLeft")) dx -= 1;
+    if (keys.has("KeyD") || keys.has("ArrowRight")) dx += 1;
+
+    if (dx !== 0 || dy !== 0) {
+      const len = Math.hypot(dx, dy);
+      dx /= len;
+      dy /= len;
+    }
+
+    state.player.x = Math.max(40, Math.min(W - 40, state.player.x + dx * speed * dt));
+    state.player.y = Math.max(60, Math.min(H - 50, state.player.y + dy * speed * dt));
+    state.player.tracing = keys.has("Space") || pointerDown;
+
+    // Trace active blueprint node
+    const targetNode = state.nodes[state.nextNodeIndex];
+    if (targetNode && state.player.tracing) {
+      const reach = 26 * state.player.linkageScale * (state.tempCycle >= 0 ? 1.1 : 0.92);
+      const dist = Math.hypot(state.player.x - targetNode.x, state.player.y - targetNode.y);
+      if (dist <= reach) {
+        targetNode.traced = true;
+        state.nextNodeIndex += 1;
+        state.score += 120;
+        state.chimePulse = 1.0;
+        emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
+
+        if (state.nextNodeIndex >= state.nodes.length) {
+          state.blueprintsCompleted += 1;
+          state.score += 350;
+          spawnBlueprint(state.blueprintsCompleted);
+          spawnWeights(state.blueprintsCompleted);
+        }
+      }
+    }
+
+    // Update unsynchronized cuckoo weights
+    const chimeSlow = state.chimePulse > 0 ? 0.55 : 1.0;
+    for (const w of state.weights) {
+      w.phase += w.speed * chimeSlow * dt;
+      w.y = Math.max(70, Math.min(H - 55, w.baseY + Math.sin(w.phase) * w.ampY));
+      w.x = w.anchorX + Math.cos(w.phase * 0.7) * w.swayAmp;
+
+      if (state.invulnTimer <= 0) {
+        const hitDist = Math.hypot(state.player.x - w.x, state.player.y - w.y);
+        if (hitDist < state.player.radius + w.radius - 3) {
+          state.integrity -= 1;
+          state.invulnTimer = 1.4;
+          emitParticles(state.player.x, state.player.y, "#d9534f", 18);
+          if (state.integrity <= 0) {
+            triggerGameOver();
+            return;
+          }
+        }
+      }
+    }
+
+    // Update particles
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) state.particles.splice(i, 1);
+    }
+
+    state.score += dt * 10;
+    updateHud();
+  }
+
+  function triggerGameOver() {
+    state.running = false;
+    state.gameOver = true;
+    updateHud();
+
+    const title = overlay.querySelector("h1");
+    const subtitle = overlay.querySelector(".subtitle");
+    title.textContent = "RIG JAMMED";
+    subtitle.innerHTML = `Unsynchronized cuckoo weights blocked the route.<br><strong>Blueprints Traced:</strong> ${state.blueprintsCompleted} &nbsp;|&nbsp; <strong>Final Score:</strong> ${Math.floor(state.score)}`;
+    startBtn.textContent = "RESTART RIG";
+    overlay.classList.remove("hidden");
+  }
+
+  function drawBackground() {
+    // Attic timber & blueprint wall
+    ctx.fillStyle = "#18120e";
+    ctx.fillRect(0, 0, W, H);
+
+    // Thermal tint
+    const isExp = state.tempCycle >= 0;
+    ctx.fillStyle = isExp
+      ? `rgba(232, 141, 79, ${0.06 + Math.abs(state.tempCycle) * 0.06})`
+      : `rgba(104, 181, 216, ${0.06 + Math.abs(state.tempCycle) * 0.06})`;
+    ctx.fillRect(0, 0, W, H);
+
+    // Carved attic rafters
+    ctx.strokeStyle = "rgba(212, 166, 86, 0.12)";
+    ctx.lineWidth = 2;
+    for (let x = 80; x < W; x += 120) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H);
+      ctx.stroke();
+    }
+
+    // Miniature blueprint desk on left
+    ctx.fillStyle = "rgba(44, 34, 27, 0.85)";
+    ctx.fillRect(16, 40, 160, H - 80);
+    ctx.strokeStyle = "rgba(212, 166, 86, 0.35)";
+    ctx.strokeRect(16, 40, 160, H - 80);
+
+    ctx.fillStyle = "#a69882";
+    ctx.font = "600 11px Segoe UI, sans-serif";
+    ctx.fillText("MINIATURE DESK", 36, 62);
+    ctx.fillText(`SCALE: ${state.player.linkageScale.toFixed(2)}x`, 36, 80);
+  }
+
+  function drawBlueprint() {
+    if (state.nodes.length === 0) return;
+
+    // Connecting lines
+    ctx.beginPath();
+    state.nodes.forEach((n, idx) => {
+      if (idx === 0) ctx.moveTo(n.x, n.y);
+      else ctx.lineTo(n.x, n.y);
+    });
+    ctx.strokeStyle = "rgba(104, 181, 216, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Nodes
+    state.nodes.forEach((n, idx) => {
+      const isCurrent = idx === state.nextNodeIndex;
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, isCurrent ? 13 : 9, 0, Math.PI * 2);
+      if (n.traced) {
+        ctx.fillStyle = "#d4a656";
+        ctx.fill();
+      } else if (isCurrent) {
+        ctx.fillStyle = "rgba(242, 207, 131, 0.25)";
+        ctx.fill();
+        ctx.strokeStyle = "#f2cf83";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = "rgba(104, 181, 216, 0.2)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(104, 181, 216, 0.6)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    });
+  }
+
+  function drawWeights() {
+    for (const w of state.weights) {
+      // Chain from rafter
+      ctx.beginPath();
+      ctx.moveTo(w.anchorX, 0);
+      ctx.lineTo(w.x, w.y);
+      ctx.strokeStyle = "rgba(166, 152, 130, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Cuckoo weight body
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#3b2c23";
+      ctx.fill();
+      ctx.strokeStyle = "#d9534f";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+  }
+
+  function drawPlayerRig() {
+    const p = state.player;
+    const blink = state.invulnTimer > 0 && Math.floor(state.invulnTimer * 12) % 2 === 0;
+    if (blink) return;
+
+    // Pantograph linkage arm from miniature desk
+    ctx.beginPath();
+    ctx.moveTo(96, H * 0.5);
+    ctx.lineTo((96 + p.x) * 0.5, p.y - 36 * p.linkageScale);
+    ctx.lineTo(p.x, p.y);
+    ctx.strokeStyle = p.tracing ? "#f2cf83" : "rgba(212, 166, 86, 0.7)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Stylus head
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.fillStyle = p.tracing ? "#f2cf83" : "#d4a656";
+    ctx.fill();
+    ctx.strokeStyle = "#18120e";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  function drawParticles() {
+    for (const p of state.particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    drawBackground();
+    drawBlueprint();
+    drawWeights();
+    drawPlayerRig();
+    drawParticles();
+  }
+
+  function loop(timestamp) {
+    const dt = Math.min(0.05, (timestamp - lastTime) / 1000 || 0);
+    lastTime = timestamp;
+
+    update(dt);
+    render();
+
+    rafId = requestAnimationFrame(loop);
+  }
+
+  window.addEventListener("keydown", (e) => {
+    keys.add(e.code);
+    if (e.code === "Space") e.preventDefault();
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys.delete(e.code);
+  });
+
+  canvas.addEventListener("pointerdown", () => {
+    pointerDown = true;
+  });
+
+  window.addEventListener("pointerup", () => {
+    pointerDown = false;
+  });
+
+  startBtn.addEventListener("click", () => {
+    overlay.classList.add("hidden");
+    resetGame();
+    if (!rafId) {
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(loop);
+    }
+  });
+
+  // Initial static render before Start is clicked
+  render();
+})();
