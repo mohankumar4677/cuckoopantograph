@@ -7,8 +7,9 @@
   const overlay = document.getElementById("overlay");
   const startBtn = document.getElementById("start-btn");
   const retryBtn = document.getElementById("retry-btn");
-  const hudBlueprints = document.getElementById("hud-blueprints");
+  const hudGoal = document.getElementById("hud-goal");
   const hudScore = document.getElementById("hud-score");
+  const hudTime = document.getElementById("hud-time");
   const hudPhase = document.getElementById("hud-phase");
   const hudIntegrity = document.getElementById("hud-integrity");
 
@@ -58,10 +59,15 @@
       emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
 
       if (state.nextNodeIndex >= state.nodes.length) {
+        const wasIntro = state.blueprintsCompleted === 0;
         state.blueprintsCompleted += 1;
         state.score += 350;
-        spawnBlueprint(state.blueprintsCompleted);
-        spawnWeights(state.blueprintsCompleted);
+        if (wasIntro) {
+          triggerLevelComplete();
+        } else {
+          spawnBlueprint(state.blueprintsCompleted);
+          spawnWeights(state.blueprintsCompleted);
+        }
       }
       return true;
     }
@@ -96,6 +102,8 @@
     tempCycle: 0, // -1 (contraction) .. +1 (expansion)
     chimePulse: 0,
     firstInteractionDone: false,
+    hudFrozen: false,
+    pendingNextLevel: false,
     lastDeviation: null,
     player: {
       x: 220,
@@ -211,6 +219,8 @@
     state.invulnTimer = 0;
     state.chimePulse = 0;
     state.firstInteractionDone = false;
+    state.hudFrozen = false;
+    state.pendingNextLevel = false;
     state.particles = [];
     state.player.x = 180;
     state.player.y = H * 0.55;
@@ -224,8 +234,11 @@
   }
 
   function updateHud() {
-    hudBlueprints.textContent = String(state.blueprintsCompleted);
+    if (state.hudFrozen) return;
+    const tracedCount = state.nodes.filter((n) => n.traced).length;
+    hudGoal.textContent = `${tracedCount} / ${state.nodes.length}`;
     hudScore.textContent = String(Math.floor(state.score));
+    hudTime.textContent = `${state.time.toFixed(1)}s`;
     hudIntegrity.textContent = `${state.integrity} / ${state.maxIntegrity}`;
 
     const isExpansion = state.tempCycle >= 0;
@@ -321,10 +334,25 @@
     updateHud();
   }
 
+  function triggerLevelComplete() {
+    updateHud();
+    state.hudFrozen = true;
+    state.running = false;
+    state.pendingNextLevel = true;
+
+    const title = overlay.querySelector("h1");
+    const subtitle = overlay.querySelector(".subtitle");
+    title.textContent = "LEVEL 1 COMPLETE";
+    subtitle.innerHTML = `Two-node pantograph blueprint traced.<br><strong>Score:</strong> ${Math.floor(state.score)} &nbsp;|&nbsp; <strong>Time:</strong> ${state.time.toFixed(1)}s`;
+    startBtn.textContent = "NEXT LEVEL";
+    overlay.classList.remove("hidden");
+  }
+
   function triggerGameOver() {
+    updateHud();
+    state.hudFrozen = true;
     state.running = false;
     state.gameOver = true;
-    updateHud();
 
     const title = overlay.querySelector("h1");
     const subtitle = overlay.querySelector(".subtitle");
@@ -564,17 +592,26 @@
 
   window.addEventListener("blur", clearHeldInputs);
 
-  function startOrRestart() {
+  function startOrRestart(advanceNext = false) {
     overlay.classList.add("hidden");
-    resetGame();
+    if (advanceNext && state.pendingNextLevel) {
+      state.pendingNextLevel = false;
+      state.hudFrozen = false;
+      state.running = true;
+      spawnBlueprint(state.blueprintsCompleted);
+      spawnWeights(state.blueprintsCompleted);
+      updateHud();
+    } else {
+      resetGame();
+    }
     if (!rafId) {
       lastTime = performance.now();
       rafId = requestAnimationFrame(loop);
     }
   }
 
-  startBtn.addEventListener("click", startOrRestart);
-  retryBtn.addEventListener("click", startOrRestart);
+  startBtn.addEventListener("click", () => startOrRestart(true));
+  retryBtn.addEventListener("click", () => startOrRestart(false));
 
   // Initial static render before Start is clicked
   render();
