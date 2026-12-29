@@ -8,6 +8,7 @@
   const startBtn = document.getElementById("start-btn");
   const nextBtn = document.getElementById("next-btn");
   const retryBtn = document.getElementById("retry-btn");
+  const muteBtn = document.getElementById("mute-btn");
   const hudGoal = document.getElementById("hud-goal");
   const hudScore = document.getElementById("hud-score");
   const hudTime = document.getElementById("hud-time");
@@ -67,6 +68,57 @@
   let pointerPos = null;
   let rafId = null;
   let lastTime = 0;
+  let audioCtx = null;
+  let audioUnlocked = false;
+
+  function unlockAudio() {
+    audioUnlocked = true;
+    if (state.muted) return;
+    if (!audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) audioCtx = new Ctx();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+  }
+
+  function playTone(freqStart, freqEnd, duration, type, gainPeak) {
+    if (state.muted || !audioUnlocked || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, now);
+    osc.frequency.exponentialRampToValueAtTime(freqEnd, now + duration);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  function playCue(kind) {
+    if (state.muted || !audioUnlocked) return;
+    if (kind === "valid") {
+      playTone(660, 880, 0.14, "triangle", 0.14);
+    } else if (kind === "warning") {
+      playTone(240, 180, 0.12, "sawtooth", 0.09);
+    } else if (kind === "completion") {
+      playTone(523.25, 659.25, 0.16, "triangle", 0.14);
+      setTimeout(() => playTone(659.25, 783.99, 0.22, "triangle", 0.14), 110);
+    }
+  }
+
+  function toggleMute() {
+    state.muted = !state.muted;
+    muteBtn.textContent = state.muted ? "SOUND: OFF" : "SOUND: ON";
+    if (!state.muted && audioUnlocked) {
+      unlockAudio();
+    }
+  }
 
   function getScaledStylusPos() {
     const thermalScale = state.tempCycle >= 0 ? 1.06 : 0.94;
@@ -99,6 +151,7 @@
       if (blocked) {
         state.blockedReason = "Cuckoo weight blocking checkpoint";
         state.invalidCue = { x: stylus.x, y: stylus.y, timer: 0.35 };
+        playCue("warning");
         return false;
       }
     }
@@ -117,6 +170,7 @@
       state.score += 120 + precisionBonus;
       state.chimePulse = 1.0;
       state.invalidCue = null;
+      playCue("valid");
       if (!prefersReducedMotion) {
         emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
         state.chimeRings.push({ x: targetNode.x, y: targetNode.y, radius: nodeRadius, maxRadius: 56, life: 0.45, maxLife: 0.45 });
@@ -148,6 +202,7 @@
       return true;
     }
     state.invalidCue = { x: stylus.x, y: stylus.y, timer: 0.35 };
+    playCue("warning");
     return false;
   }
 
@@ -187,6 +242,7 @@
     levelTime: 0,
     blockedReason: null,
     invalidCue: null,
+    muted: false,
     lastDeviation: null,
     player: {
       x: 220,
@@ -435,8 +491,12 @@
     // Update unsynchronized cuckoo weights
     const chimeSlow = state.chimePulse > 0 ? 0.55 : 1.0;
     for (const w of state.weights) {
+      const prevHazard = w.hazardState;
       w.hazardTimer += dt;
       w.hazardState = computeHazardState(w.hazardTimer);
+      if (prevHazard !== "warning" && w.hazardState === "warning") {
+        playCue("warning");
+      }
       const speedMod = w.hazardState === "active" ? 1.2 : w.hazardState === "recovery" ? 0.5 : 0.85;
       w.phase += w.speed * speedMod * chimeSlow * dt;
       w.y = Math.max(70, Math.min(H - 55, w.baseY + Math.sin(w.phase) * w.ampY));
@@ -485,6 +545,7 @@
   function triggerLevelComplete(heading = "LEVEL 1 COMPLETE", reason = "All 2 pantograph nodes traced onto the attic wall.") {
     if (state.resultShown) return;
     state.resultShown = true;
+    playCue("completion");
     updateHud();
     state.hudFrozen = true;
     state.running = false;
@@ -792,8 +853,10 @@
   }
 
   window.addEventListener("keydown", (e) => {
+    unlockAudio();
     keys.add(e.code);
     if (e.code === "Space") e.preventDefault();
+    if (e.code === "KeyM") toggleMute();
     if (e.code === "KeyR") {
       clearHeldInputs();
       startOrRestart(false);
@@ -805,6 +868,7 @@
   });
 
   canvas.addEventListener("pointerdown", (e) => {
+    unlockAudio();
     pointerDown = true;
     pointerPos = getCanvasPointerPos(e);
   });
@@ -851,9 +915,19 @@
     }
   }
 
-  startBtn.addEventListener("click", () => startOrRestart(false));
-  nextBtn.addEventListener("click", () => startOrRestart(true));
-  retryBtn.addEventListener("click", () => startOrRestart(false));
+  startBtn.addEventListener("click", () => {
+    unlockAudio();
+    startOrRestart(false);
+  });
+  nextBtn.addEventListener("click", () => {
+    unlockAudio();
+    startOrRestart(true);
+  });
+  retryBtn.addEventListener("click", () => {
+    unlockAudio();
+    startOrRestart(false);
+  });
+  muteBtn.addEventListener("click", toggleMute);
 
   // Initial static render before Start is clicked
   render();
@@ -869,5 +943,6 @@
     update,
     resetGame,
     clearHeldInputs,
+    toggleMute,
   };
 })();

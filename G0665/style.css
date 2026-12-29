@@ -106,11 +106,18 @@ body {
   line-height: 1.4;
 }
 
+.bar-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+#mute-btn,
 #retry-btn {
   cursor: pointer;
   border: 1px solid rgba(212, 166, 86, 0.55);
   border-radius: 6px;
-  padding: 6px 16px;
+  padding: 6px 14px;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -119,6 +126,7 @@ body {
   flex-shrink: 0;
 }
 
+#mute-btn:hover,
 #retry-btn:hover {
   background: #3a2d24;
 }
