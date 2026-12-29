@@ -22,6 +22,7 @@
     activeWeights: true,
     weightBlockRadius: 44,
     stylusCollision: true,
+    hazardDurations: { warning: 1.2, active: 1.4, recovery: 1.6 },
   };
 
   const LEVEL_CONFIGS = {
@@ -45,10 +46,10 @@
         { x: 860, y: H * 0.54 },
       ],
       weights: [
-        { anchorX: 370, baseY: H * 0.5, ampY: 145, swayAmp: 22, speed: 1.85, phase: 0.2, radius: 18 },
-        { anchorX: 505, baseY: H * 0.48, ampY: 155, swayAmp: 26, speed: 2.15, phase: 1.9, radius: 20 },
-        { anchorX: 650, baseY: H * 0.52, ampY: 150, swayAmp: 24, speed: 2.35, phase: 3.4, radius: 18 },
-        { anchorX: 790, baseY: H * 0.46, ampY: 140, swayAmp: 20, speed: 2.05, phase: 4.8, radius: 20 },
+        { anchorX: 370, baseY: H * 0.5, ampY: 145, swayAmp: 22, speed: 1.85, phase: 0.2, radius: 18, hazardOffset: 0.0 },
+        { anchorX: 505, baseY: H * 0.48, ampY: 155, swayAmp: 26, speed: 2.15, phase: 1.9, radius: 20, hazardOffset: 1.1 },
+        { anchorX: 650, baseY: H * 0.52, ampY: 150, swayAmp: 24, speed: 2.35, phase: 3.4, radius: 18, hazardOffset: 2.2 },
+        { anchorX: 790, baseY: H * 0.46, ampY: 140, swayAmp: 20, speed: 2.05, phase: 4.8, radius: 20, hazardOffset: 3.1 },
       ],
     },
   };
@@ -80,10 +81,12 @@
     const deviation = Math.hypot(stylus.x - targetNode.x, stylus.y - targetNode.y);
     state.lastDeviation = deviation;
 
-    // Level 2 constraint: unsynchronized cuckoo weights block the checkpoint when near it
+    // Level 2 constraint: active cuckoo weights block the checkpoint during their active interval
     if (state.activeConstraints && state.activeConstraints.weightBlockRadius) {
       const blocked = state.weights.some(
-        (w) => Math.hypot(w.x - targetNode.x, w.y - targetNode.y) < state.activeConstraints.weightBlockRadius
+        (w) =>
+          w.hazardState === "active" &&
+          Math.hypot(w.x - targetNode.x, w.y - targetNode.y) < state.activeConstraints.weightBlockRadius
       );
       if (blocked) {
         state.blockedReason = "Cuckoo weight blocking checkpoint";
@@ -217,14 +220,33 @@
     state.nextNodeIndex = 0;
   }
 
+  function computeHazardState(timer) {
+    const d = LEVEL2_CONSTRAINTS.hazardDurations;
+    const total = d.warning + d.active + d.recovery;
+    const t = ((timer % total) + total) % total;
+    if (t < d.warning) return "warning";
+    if (t < d.warning + d.active) return "active";
+    return "recovery";
+  }
+
   function spawnWeights(level) {
     const cfg = LEVEL_CONFIGS[level];
     if (cfg) {
-      state.weights = cfg.weights.map((w) => ({
-        ...w,
-        x: w.anchorX,
-        y: w.baseY + Math.sin(w.phase) * w.ampY,
-      }));
+      state.weights = cfg.weights.map((w) => {
+        const hazardTimer = w.hazardOffset || 0;
+        return {
+          ...w,
+          x: w.anchorX,
+          y: w.baseY + Math.sin(w.phase) * w.ampY,
+          hazardTimer,
+          hazardState: computeHazardState(hazardTimer),
+          reset: {
+            phase: w.phase,
+            hazardTimer,
+            hazardState: computeHazardState(hazardTimer),
+          },
+        };
+      });
       return;
     }
 
@@ -232,6 +254,8 @@
     const weights = [];
     for (let i = 0; i < count; i++) {
       const laneX = 250 + ((W - 310) * (i + 0.5)) / count;
+      const phase = Math.random() * Math.PI * 2;
+      const hazardTimer = i * 0.9;
       weights.push({
         anchorX: laneX,
         x: laneX,
@@ -240,8 +264,10 @@
         ampY: 90 + Math.random() * 110,
         swayAmp: 18 + Math.random() * 24,
         speed: 1.3 + Math.random() * 1.4 + level * 0.12,
-        phase: Math.random() * Math.PI * 2,
+        phase,
         radius: 17 + (i % 2) * 4,
+        hazardTimer,
+        hazardState: computeHazardState(hazardTimer),
       });
     }
     state.weights = weights;
@@ -362,11 +388,14 @@
     // Update unsynchronized cuckoo weights
     const chimeSlow = state.chimePulse > 0 ? 0.55 : 1.0;
     for (const w of state.weights) {
-      w.phase += w.speed * chimeSlow * dt;
+      w.hazardTimer += dt;
+      w.hazardState = computeHazardState(w.hazardTimer);
+      const speedMod = w.hazardState === "active" ? 1.2 : w.hazardState === "recovery" ? 0.5 : 0.85;
+      w.phase += w.speed * speedMod * chimeSlow * dt;
       w.y = Math.max(70, Math.min(H - 55, w.baseY + Math.sin(w.phase) * w.ampY));
       w.x = w.anchorX + Math.cos(w.phase * 0.7) * w.swayAmp;
 
-      if (state.invulnTimer <= 0) {
+      if (w.hazardState === "active" && state.invulnTimer <= 0) {
         const hitPos =
           state.activeConstraints && state.activeConstraints.stylusCollision
             ? getScaledStylusPos()
@@ -540,16 +569,33 @@
       ctx.beginPath();
       ctx.moveTo(w.anchorX, 0);
       ctx.lineTo(w.x, w.y);
-      ctx.strokeStyle = "rgba(166, 152, 130, 0.45)";
+      ctx.strokeStyle =
+        w.hazardState === "warning"
+          ? "rgba(242, 207, 131, 0.7)"
+          : w.hazardState === "active"
+          ? "rgba(217, 83, 79, 0.75)"
+          : "rgba(166, 152, 130, 0.35)";
       ctx.lineWidth = 2;
       ctx.stroke();
+
+      // Warning halo
+      if (w.hazardState === "warning") {
+        ctx.beginPath();
+        ctx.arc(w.x, w.y, w.radius + 9, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(242, 207, 131, 0.85)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       // Cuckoo weight body
       ctx.beginPath();
       ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
-      ctx.fillStyle = "#3b2c23";
+      ctx.fillStyle = w.hazardState === "recovery" ? "#2a211b" : "#3b2c23";
       ctx.fill();
-      ctx.strokeStyle = "#d9534f";
+      ctx.strokeStyle =
+        w.hazardState === "active" ? "#d9534f" : w.hazardState === "warning" ? "#f2cf83" : "#7a6a58";
       ctx.lineWidth = 2.5;
       ctx.stroke();
     }
@@ -705,6 +751,7 @@
     PIVOT,
     getScaledStylusPos,
     getCanvasPointerPos,
+    computeHazardState,
     attemptTrace,
     resetGame,
     clearHeldInputs,
