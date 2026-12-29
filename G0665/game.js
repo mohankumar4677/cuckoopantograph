@@ -21,6 +21,42 @@
   let rafId = null;
   let lastTime = 0;
 
+  function attemptTrace() {
+    const targetNode = state.nodes[state.nextNodeIndex];
+    if (!targetNode || !state.player.tracing) return false;
+
+    const reach = 26 * state.player.linkageScale * (state.tempCycle >= 0 ? 1.1 : 0.92);
+    const dist = Math.hypot(state.player.x - targetNode.x, state.player.y - targetNode.y);
+    if (dist <= reach) {
+      targetNode.traced = true;
+      targetNode.state = "completed";
+      state.firstInteractionDone = true;
+      state.nextNodeIndex += 1;
+      if (state.nodes[state.nextNodeIndex]) {
+        state.nodes[state.nextNodeIndex].state = "selected";
+      }
+      state.score += 120;
+      state.chimePulse = 1.0;
+      emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
+
+      if (state.nextNodeIndex >= state.nodes.length) {
+        state.blueprintsCompleted += 1;
+        state.score += 350;
+        spawnBlueprint(state.blueprintsCompleted);
+        spawnWeights(state.blueprintsCompleted);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function clearHeldInputs() {
+    keys.clear();
+    pointerDown = false;
+    pointerPos = null;
+    state.player.tracing = false;
+  }
+
   function getCanvasPointerPos(e) {
     const rect = canvas.getBoundingClientRect();
     return {
@@ -216,31 +252,8 @@
     state.player.y = Math.max(60, Math.min(H - 50, state.player.y + dy * speed * dt));
     state.player.tracing = keys.has("Space") || pointerDown;
 
-    // Trace active blueprint node
-    const targetNode = state.nodes[state.nextNodeIndex];
-    if (targetNode && state.player.tracing) {
-      const reach = 26 * state.player.linkageScale * (state.tempCycle >= 0 ? 1.1 : 0.92);
-      const dist = Math.hypot(state.player.x - targetNode.x, state.player.y - targetNode.y);
-      if (dist <= reach) {
-        targetNode.traced = true;
-        targetNode.state = "completed";
-        state.firstInteractionDone = true;
-        state.nextNodeIndex += 1;
-        if (state.nodes[state.nextNodeIndex]) {
-          state.nodes[state.nextNodeIndex].state = "selected";
-        }
-        state.score += 120;
-        state.chimePulse = 1.0;
-        emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
-
-        if (state.nextNodeIndex >= state.nodes.length) {
-          state.blueprintsCompleted += 1;
-          state.score += 350;
-          spawnBlueprint(state.blueprintsCompleted);
-          spawnWeights(state.blueprintsCompleted);
-        }
-      }
-    }
+    // Unified trace action for both keyboard (Space) and pointer (drag/click)
+    attemptTrace();
 
     // Update unsynchronized cuckoo weights
     const chimeSlow = state.chimePulse > 0 ? 0.55 : 1.0;
@@ -322,6 +335,29 @@
     ctx.font = "600 11px Segoe UI, sans-serif";
     ctx.fillText("MINIATURE DESK", 36, 62);
     ctx.fillText(`SCALE: ${state.player.linkageScale.toFixed(2)}x`, 36, 80);
+
+    // Miniature guide of the giant wall blueprint
+    if (state.nodes.length > 0) {
+      ctx.beginPath();
+      state.nodes.forEach((n, idx) => {
+        const mx = 32 + ((n.x - 240) / (W - 240)) * 128;
+        const my = 110 + (n.y / H) * (H - 180);
+        if (idx === 0) ctx.moveTo(mx, my);
+        else ctx.lineTo(mx, my);
+      });
+      ctx.strokeStyle = "rgba(104, 181, 216, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      state.nodes.forEach((n) => {
+        const mx = 32 + ((n.x - 240) / (W - 240)) * 128;
+        const my = 110 + (n.y / H) * (H - 180);
+        ctx.beginPath();
+        ctx.arc(mx, my, 4, 0, Math.PI * 2);
+        ctx.fillStyle = n.state === "completed" ? "#d4a656" : n.state === "selected" ? "#f2cf83" : "#68b5d8";
+        ctx.fill();
+      });
+    }
   }
 
   function drawBlueprint() {
@@ -483,6 +519,8 @@
     pointerDown = false;
     pointerPos = null;
   });
+
+  window.addEventListener("blur", clearHeldInputs);
 
   function startOrRestart() {
     overlay.classList.add("hidden");
