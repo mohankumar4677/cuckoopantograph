@@ -57,6 +57,7 @@
       state.score += 120 + precisionBonus;
       state.chimePulse = 1.0;
       emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
+      updateHud();
 
       if (state.nodes.length > 0 && state.nodes.every((n) => n.traced && n.state === "completed")) {
         const wasIntro = state.blueprintsCompleted === 0;
