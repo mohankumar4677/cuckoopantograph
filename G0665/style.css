@@ -201,11 +201,12 @@ kbd {
   border-radius: 4px;
 }
 
-#start-btn {
+#start-btn,
+#next-btn {
   cursor: pointer;
   border: none;
   border-radius: 8px;
-  padding: 12px 32px;
+  padding: 12px 28px;
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -215,11 +216,23 @@ kbd {
   transition: transform 0.12s ease, filter 0.12s ease;
 }
 
-#start-btn:hover {
+#start-btn:hover,
+#next-btn:hover {
   transform: translateY(-1px);
   filter: brightness(1.08);
 }
 
-#start-btn:active {
+#start-btn:active,
+#next-btn:active {
   transform: translateY(1px);
+}
+
+.overlay-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+.hidden {
+  display: none !important;
 }

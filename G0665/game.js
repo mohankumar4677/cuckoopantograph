@@ -6,6 +6,7 @@
 
   const overlay = document.getElementById("overlay");
   const startBtn = document.getElementById("start-btn");
+  const nextBtn = document.getElementById("next-btn");
   const retryBtn = document.getElementById("retry-btn");
   const hudGoal = document.getElementById("hud-goal");
   const hudScore = document.getElementById("hud-score");
@@ -16,6 +17,33 @@
   const W = canvas.width;
   const H = canvas.height;
   const PIVOT = { x: 180, y: H * 0.5 };
+
+  const LEVEL_CONFIGS = {
+    0: {
+      label: "LEVEL 1 // INTRO",
+      nodes: [
+        { x: 380, y: H * 0.58 },
+        { x: 700, y: H * 0.36 },
+      ],
+      weights: [],
+    },
+    1: {
+      label: "LEVEL 2 // ATTIC RIG",
+      nodes: [
+        { x: 310, y: H * 0.72 },
+        { x: 430, y: H * 0.28 },
+        { x: 575, y: H * 0.68 },
+        { x: 720, y: H * 0.24 },
+        { x: 860, y: H * 0.54 },
+      ],
+      weights: [
+        { anchorX: 370, baseY: H * 0.5, ampY: 145, swayAmp: 22, speed: 1.85, phase: 0.2, radius: 18 },
+        { anchorX: 505, baseY: H * 0.48, ampY: 155, swayAmp: 26, speed: 2.15, phase: 1.9, radius: 20 },
+        { anchorX: 650, baseY: H * 0.52, ampY: 150, swayAmp: 24, speed: 2.35, phase: 3.4, radius: 18 },
+        { anchorX: 790, baseY: H * 0.46, ampY: 140, swayAmp: 20, speed: 2.05, phase: 4.8, radius: 20 },
+      ],
+    },
+  };
 
   const keys = new Set();
   let pointerDown = false;
@@ -123,31 +151,28 @@
   };
 
   function spawnBlueprint(level) {
-    // Intro level: two-node pantograph blueprint
-    const count = level === 0 ? 2 : Math.min(8, 4 + Math.floor(level / 2));
+    const cfg = LEVEL_CONFIGS[level];
     const nodes = [];
-    const marginX = 280;
-    const usableW = W - marginX - 70;
-    const minY = 95;
-    const maxY = H - 85;
 
-    if (level === 0) {
-      const opening = [
-        { x: 380, y: H * 0.58 },
-        { x: 700, y: H * 0.36 },
-      ];
-      opening.forEach((pos, idx) => {
+    if (cfg) {
+      cfg.nodes.forEach((pos, idx) => {
+        const initState = idx === 0 ? "selected" : "idle";
         nodes.push({
           x: pos.x,
           y: pos.y,
-          shape: { type: "circle", radius: 13 },
-          state: idx === 0 ? "selected" : "idle",
+          shape: { type: "circle", radius: level === 0 ? 13 : 11 },
+          state: initState,
           traced: false,
-          pulse: idx * Math.PI,
-          reset: { x: pos.x, y: pos.y, state: idx === 0 ? "selected" : "idle", traced: false },
+          pulse: idx * Math.PI * 0.6,
+          reset: { x: pos.x, y: pos.y, state: initState, traced: false },
         });
       });
     } else {
+      const count = Math.min(8, 4 + Math.floor(level / 2));
+      const marginX = 280;
+      const usableW = W - marginX - 70;
+      const minY = 95;
+      const maxY = H - 85;
       for (let i = 0; i < count; i++) {
         const t = count === 1 ? 0.5 : i / (count - 1);
         const x = Math.max(marginX, Math.min(W - 60, marginX + t * usableW + (Math.random() - 0.5) * 44));
@@ -169,11 +194,16 @@
   }
 
   function spawnWeights(level) {
-    // Keep later hazards inactive during the intro level
-    if (level === 0) {
-      state.weights = [];
+    const cfg = LEVEL_CONFIGS[level];
+    if (cfg) {
+      state.weights = cfg.weights.map((w) => ({
+        ...w,
+        x: w.anchorX,
+        y: w.baseY + Math.sin(w.phase) * w.ampY,
+      }));
       return;
     }
+
     const count = Math.min(9, 3 + level);
     const weights = [];
     for (let i = 0; i < count; i++) {
@@ -228,6 +258,10 @@
     state.player.linkageScale = 1.0;
     state.player.tracing = false;
     state.player.traceLatch = false;
+
+    nextBtn.classList.add("hidden");
+    startBtn.classList.remove("hidden");
+    startBtn.textContent = "START RIG";
 
     spawnBlueprint(0);
     spawnWeights(0);
@@ -345,7 +379,8 @@
     const subtitle = overlay.querySelector(".subtitle");
     title.textContent = "LEVEL 1 COMPLETE";
     subtitle.innerHTML = `Reason: All 2 pantograph nodes traced onto the attic wall.<br><strong>Score:</strong> ${Math.floor(state.score)} &nbsp;|&nbsp; <strong>Time:</strong> ${state.time.toFixed(1)}s`;
-    startBtn.textContent = "NEXT LEVEL";
+    startBtn.classList.add("hidden");
+    nextBtn.classList.remove("hidden");
     overlay.classList.remove("hidden");
   }
 
@@ -359,6 +394,8 @@
     const subtitle = overlay.querySelector(".subtitle");
     title.textContent = "RIG JAMMED";
     subtitle.innerHTML = `Reason: Unsynchronized cuckoo weights blocked the route.<br><strong>Blueprints Traced:</strong> ${state.blueprintsCompleted} &nbsp;|&nbsp; <strong>Final Score:</strong> ${Math.floor(state.score)}`;
+    nextBtn.classList.add("hidden");
+    startBtn.classList.remove("hidden");
     startBtn.textContent = "RESTART RIG";
     overlay.classList.remove("hidden");
   }
@@ -394,10 +431,13 @@
 
     ctx.fillStyle = "#f2cf83";
     ctx.font = "600 11px Segoe UI, sans-serif";
-    ctx.fillText("MINIATURE DESK", 36, 62);
-    ctx.fillText(`SCALE: ${state.player.linkageScale.toFixed(2)}x`, 36, 80);
+    const stageLabel = LEVEL_CONFIGS[state.blueprintsCompleted]
+      ? LEVEL_CONFIGS[state.blueprintsCompleted].label
+      : `LEVEL ${state.blueprintsCompleted + 1}`;
+    ctx.fillText(stageLabel, 28, 62);
+    ctx.fillText(`SCALE: ${state.player.linkageScale.toFixed(2)}x`, 28, 80);
     if (state.lastDeviation !== null) {
-      ctx.fillText(`DEV: ${state.lastDeviation.toFixed(1)}px`, 36, 98);
+      ctx.fillText(`DEV: ${state.lastDeviation.toFixed(1)}px`, 28, 98);
     }
 
     // Miniature guide of the giant wall blueprint
@@ -599,10 +639,20 @@
 
   function startOrRestart(advanceNext = false) {
     overlay.classList.add("hidden");
+    clearHeldInputs();
     if (advanceNext && state.pendingNextLevel) {
       state.pendingNextLevel = false;
       state.hudFrozen = false;
       state.running = true;
+      state.invulnTimer = 0;
+      state.chimePulse = 0;
+      state.lastDeviation = null;
+      state.particles = [];
+      state.player.x = 180;
+      state.player.y = H * 0.55;
+      state.player.linkageScale = 1.0;
+      nextBtn.classList.add("hidden");
+      startBtn.classList.remove("hidden");
       spawnBlueprint(state.blueprintsCompleted);
       spawnWeights(state.blueprintsCompleted);
       updateHud();
@@ -615,11 +665,9 @@
     }
   }
 
-  startBtn.addEventListener("click", () => startOrRestart(true));
-  retryBtn.addEventListener("click", () => {
-    clearHeldInputs();
-    startOrRestart(false);
-  });
+  startBtn.addEventListener("click", () => startOrRestart(false));
+  nextBtn.addEventListener("click", () => startOrRestart(true));
+  retryBtn.addEventListener("click", () => startOrRestart(false));
 
   // Initial static render before Start is clicked
   render();
