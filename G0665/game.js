@@ -40,6 +40,7 @@
     invulnTimer: 0,
     tempCycle: 0, // -1 (contraction) .. +1 (expansion)
     chimePulse: 0,
+    firstInteractionDone: false,
     player: {
       x: 220,
       y: H * 0.55,
@@ -56,29 +57,42 @@
   };
 
   function spawnBlueprint(level) {
-    const count = Math.min(8, 4 + Math.floor(level / 2));
+    // Intro level: two-node pantograph blueprint
+    const count = level === 0 ? 2 : Math.min(8, 4 + Math.floor(level / 2));
     const nodes = [];
     const marginX = 280;
     const usableW = W - marginX - 70;
     const minY = 95;
     const maxY = H - 85;
 
-    for (let i = 0; i < count; i++) {
-      const t = count === 1 ? 0.5 : i / (count - 1);
-      const x = marginX + t * usableW + (Math.random() - 0.5) * 44;
-      const y = minY + Math.random() * (maxY - minY);
-      nodes.push({
-        x: Math.max(marginX, Math.min(W - 60, x)),
-        y,
-        traced: false,
-        pulse: Math.random() * Math.PI * 2,
-      });
+    if (level === 0) {
+      nodes.push(
+        { x: 380, y: H * 0.58, traced: false, pulse: 0 },
+        { x: 700, y: H * 0.36, traced: false, pulse: Math.PI }
+      );
+    } else {
+      for (let i = 0; i < count; i++) {
+        const t = count === 1 ? 0.5 : i / (count - 1);
+        const x = marginX + t * usableW + (Math.random() - 0.5) * 44;
+        const y = minY + Math.random() * (maxY - minY);
+        nodes.push({
+          x: Math.max(marginX, Math.min(W - 60, x)),
+          y,
+          traced: false,
+          pulse: Math.random() * Math.PI * 2,
+        });
+      }
     }
     state.nodes = nodes;
     state.nextNodeIndex = 0;
   }
 
   function spawnWeights(level) {
+    // Keep later hazards inactive during the intro level
+    if (level === 0) {
+      state.weights = [];
+      return;
+    }
     const count = Math.min(9, 3 + level);
     const weights = [];
     for (let i = 0; i < count; i++) {
@@ -124,6 +138,7 @@
     state.integrity = state.maxIntegrity;
     state.invulnTimer = 0;
     state.chimePulse = 0;
+    state.firstInteractionDone = false;
     state.particles = [];
     state.player.x = 180;
     state.player.y = H * 0.55;
@@ -193,6 +208,7 @@
       const dist = Math.hypot(state.player.x - targetNode.x, state.player.y - targetNode.y);
       if (dist <= reach) {
         targetNode.traced = true;
+        state.firstInteractionDone = true;
         state.nextNodeIndex += 1;
         state.score += 120;
         state.chimePulse = 1.0;
@@ -266,8 +282,8 @@
       : `rgba(104, 181, 216, ${0.06 + Math.abs(state.tempCycle) * 0.06})`;
     ctx.fillRect(0, 0, W, H);
 
-    // Carved attic rafters
-    ctx.strokeStyle = "rgba(212, 166, 86, 0.12)";
+    // Carved attic rafters (low-contrast background)
+    ctx.strokeStyle = "rgba(212, 166, 86, 0.07)";
     ctx.lineWidth = 2;
     for (let x = 80; x < W; x += 120) {
       ctx.beginPath();
@@ -276,13 +292,14 @@
       ctx.stroke();
     }
 
-    // Miniature blueprint desk on left
-    ctx.fillStyle = "rgba(44, 34, 27, 0.85)";
+    // Miniature blueprint desk on left (high-contrast usable object)
+    ctx.fillStyle = "rgba(52, 40, 31, 0.92)";
     ctx.fillRect(16, 40, 160, H - 80);
-    ctx.strokeStyle = "rgba(212, 166, 86, 0.35)";
+    ctx.strokeStyle = "#d4a656";
+    ctx.lineWidth = 2;
     ctx.strokeRect(16, 40, 160, H - 80);
 
-    ctx.fillStyle = "#a69882";
+    ctx.fillStyle = "#f2cf83";
     ctx.font = "600 11px Segoe UI, sans-serif";
     ctx.fillText("MINIATURE DESK", 36, 62);
     ctx.fillText(`SCALE: ${state.player.linkageScale.toFixed(2)}x`, 36, 80);
@@ -383,12 +400,31 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawHint() {
+    if (state.firstInteractionDone || !state.running) return;
+    const firstNode = state.nodes[0];
+    if (!firstNode) return;
+
+    ctx.save();
+    ctx.font = "600 13px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(20, 16, 13, 0.85)";
+    ctx.fillRect(firstNode.x - 145, firstNode.y - 46, 290, 26);
+    ctx.strokeStyle = "#f2cf83";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(firstNode.x - 145, firstNode.y - 46, 290, 26);
+    ctx.fillStyle = "#f2cf83";
+    ctx.fillText("Hold SPACE or Click on the glowing node", firstNode.x, firstNode.y - 29);
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
     drawBlueprint();
     drawWeights();
     drawPlayerRig();
     drawParticles();
+    drawHint();
   }
 
   function loop(timestamp) {
