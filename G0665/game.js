@@ -32,23 +32,27 @@
   }
 
   function attemptTrace() {
+    if (!state.running || state.gameOver) return false;
     const targetNode = state.nodes[state.nextNodeIndex];
-    if (!targetNode || !state.player.tracing) return false;
+    if (!targetNode || targetNode.state !== "selected" || targetNode.traced) return false;
+    if (!state.player.tracing || state.player.traceLatch) return false;
 
     const stylus = getScaledStylusPos();
-    const reach = 26 * state.player.linkageScale * (state.tempCycle >= 0 ? 1.1 : 0.92);
+    const nodeRadius = targetNode.shape ? targetNode.shape.radius : 11;
+    const contactRadius = state.player.radius + nodeRadius;
     const deviation = Math.hypot(stylus.x - targetNode.x, stylus.y - targetNode.y);
     state.lastDeviation = deviation;
 
-    if (deviation <= reach) {
+    if (deviation <= contactRadius) {
       targetNode.traced = true;
       targetNode.state = "completed";
+      state.player.traceLatch = true;
       state.firstInteractionDone = true;
       state.nextNodeIndex += 1;
       if (state.nodes[state.nextNodeIndex]) {
         state.nodes[state.nextNodeIndex].state = "selected";
       }
-      const precisionBonus = Math.max(0, Math.round((reach - deviation) * 2));
+      const precisionBonus = Math.max(0, Math.round((contactRadius - deviation) * 2));
       state.score += 120 + precisionBonus;
       state.chimePulse = 1.0;
       emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
@@ -69,6 +73,7 @@
     pointerDown = false;
     pointerPos = null;
     state.player.tracing = false;
+    state.player.traceLatch = false;
   }
 
   function getCanvasPointerPos(e) {
@@ -100,6 +105,7 @@
       radius: 15,
       linkageScale: 1.0,
       tracing: false,
+      traceLatch: false,
     },
     nodes: [],
     nextNodeIndex: 0,
@@ -210,6 +216,7 @@
     state.player.y = H * 0.55;
     state.player.linkageScale = 1.0;
     state.player.tracing = false;
+    state.player.traceLatch = false;
 
     spawnBlueprint(0);
     spawnWeights(0);
@@ -273,6 +280,9 @@
     state.player.x = Math.max(40, Math.min(W - 40, state.player.x + dx * speed * dt));
     state.player.y = Math.max(60, Math.min(H - 50, state.player.y + dy * speed * dt));
     state.player.tracing = keys.has("Space") || pointerDown;
+    if (!state.player.tracing) {
+      state.player.traceLatch = false;
+    }
 
     // Unified trace action for both keyboard (Space) and pointer (drag/click)
     attemptTrace();
@@ -568,4 +578,14 @@
 
   // Initial static render before Start is clicked
   render();
+
+  globalThis.__G0665__ = {
+    state,
+    PIVOT,
+    getScaledStylusPos,
+    getCanvasPointerPos,
+    attemptTrace,
+    resetGame,
+    clearHeldInputs,
+  };
 })();
