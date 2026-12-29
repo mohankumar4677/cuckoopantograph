@@ -20,15 +20,16 @@
 
   const LEVEL2_CONSTRAINTS = {
     activeWeights: true,
-    weightBlockRadius: 44,
+    weightBlockRadius: 48,
     stylusCollision: true,
-    hazardDurations: { warning: 1.2, active: 1.4, recovery: 1.6 },
+    hazardDurations: { warning: 1.1, active: 1.6, recovery: 1.3 },
   };
 
   const LEVEL_CONFIGS = {
     0: {
       label: "LEVEL 1 // INTRO",
       constraints: null,
+      limits: null,
       nodes: [
         { x: 380, y: H * 0.58 },
         { x: 700, y: H * 0.36 },
@@ -38,6 +39,10 @@
     1: {
       label: "LEVEL 2 // ATTIC RIG",
       constraints: LEVEL2_CONSTRAINTS,
+      limits: {
+        timeLimit: 36,
+        maxIntegrity: 3,
+      },
       nodes: [
         { x: 310, y: H * 0.72 },
         { x: 430, y: H * 0.28 },
@@ -116,6 +121,8 @@
         state.score += 350;
         if (wasIntro) {
           triggerLevelComplete();
+        } else if (state.blueprintsCompleted === 2) {
+          triggerLevelComplete("LEVEL 2 COMPLETE", "All 5 attic pantograph nodes traced under thermal & weight limits.");
         } else {
           spawnBlueprint(state.blueprintsCompleted);
           spawnWeights(state.blueprintsCompleted);
@@ -157,6 +164,8 @@
     hudFrozen: false,
     pendingNextLevel: false,
     activeConstraints: null,
+    activeLimits: null,
+    levelTime: 0,
     blockedReason: null,
     lastDeviation: null,
     player: {
@@ -178,6 +187,8 @@
   function spawnBlueprint(level) {
     const cfg = LEVEL_CONFIGS[level];
     state.activeConstraints = cfg ? cfg.constraints : LEVEL2_CONSTRAINTS;
+    state.activeLimits = cfg ? cfg.limits : null;
+    state.levelTime = 0;
     state.blockedReason = null;
     const nodes = [];
 
@@ -323,7 +334,12 @@
     const tracedCount = state.nodes.filter((n) => n.traced).length;
     hudGoal.textContent = `${tracedCount} / ${state.nodes.length}`;
     hudScore.textContent = String(Math.floor(state.score));
-    hudTime.textContent = `${state.time.toFixed(1)}s`;
+    if (state.activeLimits && state.activeLimits.timeLimit) {
+      const rem = Math.max(0, state.activeLimits.timeLimit - state.levelTime);
+      hudTime.textContent = `${rem.toFixed(1)}s`;
+    } else {
+      hudTime.textContent = `${state.time.toFixed(1)}s`;
+    }
     hudIntegrity.textContent = `${state.integrity} / ${state.maxIntegrity}`;
 
     const isExpansion = state.tempCycle >= 0;
@@ -336,6 +352,11 @@
     if (!state.running) return;
 
     state.time += dt;
+    state.levelTime += dt;
+    if (state.activeLimits && state.activeLimits.timeLimit && state.levelTime >= state.activeLimits.timeLimit) {
+      triggerGameOver("Thermal cycle limit expired before completing the blueprint.");
+      return;
+    }
     state.tempCycle = Math.sin(state.time * 0.45);
     if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
     if (state.chimePulse > 0) state.chimePulse = Math.max(0, state.chimePulse - dt * 1.6);
@@ -426,22 +447,28 @@
     updateHud();
   }
 
-  function triggerLevelComplete() {
+  function triggerLevelComplete(heading = "LEVEL 1 COMPLETE", reason = "All 2 pantograph nodes traced onto the attic wall.") {
     updateHud();
     state.hudFrozen = true;
     state.running = false;
-    state.pendingNextLevel = true;
+    state.pendingNextLevel = heading === "LEVEL 1 COMPLETE";
 
     const title = overlay.querySelector("h1");
     const subtitle = overlay.querySelector(".subtitle");
-    title.textContent = "LEVEL 1 COMPLETE";
-    subtitle.innerHTML = `Reason: All 2 pantograph nodes traced onto the attic wall.<br><strong>Score:</strong> ${Math.floor(state.score)} &nbsp;|&nbsp; <strong>Time:</strong> ${state.time.toFixed(1)}s`;
-    startBtn.classList.add("hidden");
-    nextBtn.classList.remove("hidden");
+    title.textContent = heading;
+    subtitle.innerHTML = `Reason: ${reason}<br><strong>Score:</strong> ${Math.floor(state.score)} &nbsp;|&nbsp; <strong>Time:</strong> ${state.levelTime.toFixed(1)}s`;
+    if (state.pendingNextLevel) {
+      startBtn.classList.add("hidden");
+      nextBtn.classList.remove("hidden");
+    } else {
+      nextBtn.classList.add("hidden");
+      startBtn.classList.remove("hidden");
+      startBtn.textContent = "PLAY AGAIN";
+    }
     overlay.classList.remove("hidden");
   }
 
-  function triggerGameOver() {
+  function triggerGameOver(reason = "Unsynchronized cuckoo weights blocked the route.") {
     updateHud();
     state.hudFrozen = true;
     state.running = false;
@@ -450,7 +477,7 @@
     const title = overlay.querySelector("h1");
     const subtitle = overlay.querySelector(".subtitle");
     title.textContent = "RIG JAMMED";
-    subtitle.innerHTML = `Reason: Unsynchronized cuckoo weights blocked the route.<br><strong>Blueprints Traced:</strong> ${state.blueprintsCompleted} &nbsp;|&nbsp; <strong>Final Score:</strong> ${Math.floor(state.score)}`;
+    subtitle.innerHTML = `Reason: ${reason}<br><strong>Blueprints Traced:</strong> ${state.blueprintsCompleted} &nbsp;|&nbsp; <strong>Final Score:</strong> ${Math.floor(state.score)}`;
     nextBtn.classList.add("hidden");
     startBtn.classList.remove("hidden");
     startBtn.textContent = "RESTART RIG";
@@ -749,10 +776,12 @@
   globalThis.__G0665__ = {
     state,
     PIVOT,
+    LEVEL_CONFIGS,
     getScaledStylusPos,
     getCanvasPointerPos,
     computeHazardState,
     attemptTrace,
+    update,
     resetGame,
     clearHeldInputs,
   };
