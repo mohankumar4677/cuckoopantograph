@@ -876,6 +876,9 @@
 
   window.addEventListener("keyup", (e) => {
     keys.delete(e.code);
+    if (!keys.has("Space") && !pointerDown) {
+      state.player.traceLatch = false;
+    }
   });
 
   canvas.addEventListener("pointerdown", (e) => {
@@ -893,6 +896,9 @@
   window.addEventListener("pointerup", () => {
     pointerDown = false;
     pointerPos = null;
+    if (!keys.has("Space")) {
+      state.player.traceLatch = false;
+    }
   });
 
   window.addEventListener("blur", clearHeldInputs);
