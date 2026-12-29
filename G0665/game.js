@@ -228,6 +228,7 @@
     time: 0,
     score: 0,
     blueprintsCompleted: 0,
+    currentLevel: 0,
     integrity: 3,
     maxIntegrity: 3,
     invulnTimer: 0,
@@ -378,22 +379,28 @@
     }
   }
 
-  function resetGame() {
+  function resetStage(level = 0) {
+    clearHeldInputs();
     state.running = true;
     state.gameOver = false;
-    state.time = 0;
+    state.currentLevel = level;
+    state.blueprintsCompleted = level;
+    if (level === 0) {
+      state.time = 0;
+      state.score = 0;
+      state.firstInteractionDone = false;
+    }
     state.levelTime = 0;
     state.tempCycle = 0;
-    state.score = 0;
-    state.blueprintsCompleted = 0;
     state.integrity = state.maxIntegrity;
     state.invulnTimer = 0;
     state.chimePulse = 0;
-    state.firstInteractionDone = false;
     state.hudFrozen = false;
     state.pendingNextLevel = false;
     state.resultShown = false;
     state.invalidCue = null;
+    state.blockedReason = null;
+    state.lastDeviation = null;
     state.particles = [];
     state.chimeRings = [];
     state.player.x = 180;
@@ -406,9 +413,13 @@
     startBtn.classList.remove("hidden");
     startBtn.textContent = "START RIG";
 
-    spawnBlueprint(0);
-    spawnWeights(0);
+    spawnBlueprint(level);
+    spawnWeights(level);
     updateHud();
+  }
+
+  function resetGame() {
+    resetStage(0);
   }
 
   function updateHud() {
@@ -859,7 +870,7 @@
     if (e.code === "KeyM") toggleMute();
     if (e.code === "KeyR") {
       clearHeldInputs();
-      startOrRestart(false);
+      startOrRestart("retry");
     }
   });
 
@@ -886,28 +897,14 @@
 
   window.addEventListener("blur", clearHeldInputs);
 
-  function startOrRestart(advanceNext = false) {
+  function startOrRestart(mode = "tutorial") {
     overlay.classList.add("hidden");
-    clearHeldInputs();
-    if (advanceNext && state.pendingNextLevel) {
-      state.pendingNextLevel = false;
-      state.resultShown = false;
-      state.hudFrozen = false;
-      state.running = true;
-      state.invulnTimer = 0;
-      state.chimePulse = 0;
-      state.lastDeviation = null;
-      state.particles = [];
-      state.player.x = 180;
-      state.player.y = H * 0.55;
-      state.player.linkageScale = 1.0;
-      nextBtn.classList.add("hidden");
-      startBtn.classList.remove("hidden");
-      spawnBlueprint(state.blueprintsCompleted);
-      spawnWeights(state.blueprintsCompleted);
-      updateHud();
+    if (mode === "next" && state.pendingNextLevel) {
+      resetStage(state.currentLevel + 1);
+    } else if (mode === "retry") {
+      resetStage(state.currentLevel);
     } else {
-      resetGame();
+      resetStage(0);
     }
     if (!rafId) {
       lastTime = performance.now();
@@ -917,15 +914,15 @@
 
   startBtn.addEventListener("click", () => {
     unlockAudio();
-    startOrRestart(false);
+    startOrRestart("tutorial");
   });
   nextBtn.addEventListener("click", () => {
     unlockAudio();
-    startOrRestart(true);
+    startOrRestart("next");
   });
   retryBtn.addEventListener("click", () => {
     unlockAudio();
-    startOrRestart(false);
+    startOrRestart("retry");
   });
   muteBtn.addEventListener("click", toggleMute);
 
@@ -941,6 +938,7 @@
     computeHazardState,
     attemptTrace,
     update,
+    resetStage,
     resetGame,
     clearHeldInputs,
     toggleMute,
