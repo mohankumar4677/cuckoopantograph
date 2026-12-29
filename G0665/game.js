@@ -17,6 +17,9 @@
   const W = canvas.width;
   const H = canvas.height;
   const PIVOT = { x: 180, y: H * 0.5 };
+  const prefersReducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const LEVEL2_CONSTRAINTS = {
     activeWeights: true,
@@ -95,6 +98,7 @@
       );
       if (blocked) {
         state.blockedReason = "Cuckoo weight blocking checkpoint";
+        state.invalidCue = { x: stylus.x, y: stylus.y, timer: 0.35 };
         return false;
       }
     }
@@ -112,7 +116,11 @@
       const precisionBonus = Math.max(0, Math.round((contactRadius - deviation) * 2));
       state.score += 120 + precisionBonus;
       state.chimePulse = 1.0;
-      emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
+      state.invalidCue = null;
+      if (!prefersReducedMotion) {
+        emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
+        state.chimeRings.push({ x: targetNode.x, y: targetNode.y, radius: nodeRadius, maxRadius: 56, life: 0.45, maxLife: 0.45 });
+      }
       updateHud();
 
       const allNodesTraced =
@@ -139,6 +147,7 @@
       }
       return true;
     }
+    state.invalidCue = { x: stylus.x, y: stylus.y, timer: 0.35 };
     return false;
   }
 
@@ -177,6 +186,7 @@
     activeLimits: null,
     levelTime: 0,
     blockedReason: null,
+    invalidCue: null,
     lastDeviation: null,
     player: {
       x: 220,
@@ -192,6 +202,7 @@
     nextNodeIndex: 0,
     weights: [],
     particles: [],
+    chimeRings: [],
   };
 
   function spawnBlueprint(level) {
@@ -326,7 +337,9 @@
     state.hudFrozen = false;
     state.pendingNextLevel = false;
     state.resultShown = false;
+    state.invalidCue = null;
     state.particles = [];
+    state.chimeRings = [];
     state.player.x = 180;
     state.player.y = H * 0.55;
     state.player.linkageScale = 1.0;
@@ -447,13 +460,22 @@
       }
     }
 
-    // Update particles
+    // Update particles & chime rings
     for (let i = state.particles.length - 1; i >= 0; i--) {
       const p = state.particles[i];
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.life -= dt;
       if (p.life <= 0) state.particles.splice(i, 1);
+    }
+    for (let i = state.chimeRings.length - 1; i >= 0; i--) {
+      const r = state.chimeRings[i];
+      r.life -= dt;
+      if (r.life <= 0) state.chimeRings.splice(i, 1);
+    }
+    if (state.invalidCue) {
+      state.invalidCue.timer -= dt;
+      if (state.invalidCue.timer <= 0) state.invalidCue = null;
     }
 
     state.score += dt * 10;
@@ -591,6 +613,12 @@
         ctx.strokeStyle = "#f2cf83";
         ctx.lineWidth = 2;
         ctx.stroke();
+        // Clear success outline
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, r + 5, 0, Math.PI * 2);
+        ctx.strokeStyle = "#7dd3fc";
+        ctx.lineWidth = 2;
+        ctx.stroke();
       } else if (n.state === "selected") {
         ctx.fillStyle = "rgba(242, 207, 131, 0.3)";
         ctx.fill();
@@ -651,6 +679,10 @@
     if (blink) return;
 
     const stylus = getScaledStylusPos();
+    const chimeSwing =
+      !prefersReducedMotion && state.chimePulse > 0
+        ? Math.sin(state.chimePulse * Math.PI * 4) * 6 * state.chimePulse
+        : 0;
 
     // Fixed pivot & pantograph linkage arm
     ctx.beginPath();
@@ -660,7 +692,7 @@
 
     ctx.beginPath();
     ctx.moveTo(PIVOT.x, PIVOT.y);
-    ctx.lineTo((PIVOT.x + stylus.x) * 0.5, stylus.y - 36 * p.linkageScale);
+    ctx.lineTo((PIVOT.x + stylus.x) * 0.5 + chimeSwing, stylus.y - 36 * p.linkageScale);
     ctx.lineTo(stylus.x, stylus.y);
     ctx.strokeStyle = p.tracing ? "#f2cf83" : "rgba(212, 166, 86, 0.7)";
     ctx.lineWidth = 3;
@@ -705,12 +737,47 @@
     ctx.restore();
   }
 
+  function drawMotionCues() {
+    // Expanding pendulum-chime rings
+    for (const r of state.chimeRings) {
+      const progress = 1 - r.life / r.maxLife;
+      const rad = r.radius + (r.maxRadius - r.radius) * progress;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, rad, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(125, 211, 252, ${Math.max(0, 1 - progress)})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // Distinct invalid-action cue
+    if (state.invalidCue) {
+      const shake = !prefersReducedMotion ? Math.sin(state.invalidCue.timer * 50) * 3 : 0;
+      const ix = state.invalidCue.x + shake;
+      const iy = state.invalidCue.y;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(ix, iy, state.player.radius + 6, 0, Math.PI * 2);
+      ctx.strokeStyle = "#d9534f";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(ix - 6, iy - 6);
+      ctx.lineTo(ix + 6, iy + 6);
+      ctx.moveTo(ix + 6, iy - 6);
+      ctx.lineTo(ix - 6, iy + 6);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function render() {
     drawBackground();
     drawBlueprint();
     drawWeights();
     drawPlayerRig();
     drawParticles();
+    drawMotionCues();
     drawHint();
   }
 
