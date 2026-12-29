@@ -14,6 +14,7 @@
 
   const W = canvas.width;
   const H = canvas.height;
+  const PIVOT = { x: 180, y: H * 0.5 };
 
   const keys = new Set();
   let pointerDown = false;
@@ -21,13 +22,25 @@
   let rafId = null;
   let lastTime = 0;
 
+  function getScaledStylusPos() {
+    const thermalScale = state.tempCycle >= 0 ? 1.06 : 0.94;
+    const effectiveScale = state.player.linkageScale * thermalScale;
+    return {
+      x: PIVOT.x + (state.player.x - PIVOT.x) * effectiveScale,
+      y: PIVOT.y + (state.player.y - PIVOT.y) * effectiveScale,
+    };
+  }
+
   function attemptTrace() {
     const targetNode = state.nodes[state.nextNodeIndex];
     if (!targetNode || !state.player.tracing) return false;
 
+    const stylus = getScaledStylusPos();
     const reach = 26 * state.player.linkageScale * (state.tempCycle >= 0 ? 1.1 : 0.92);
-    const dist = Math.hypot(state.player.x - targetNode.x, state.player.y - targetNode.y);
-    if (dist <= reach) {
+    const deviation = Math.hypot(stylus.x - targetNode.x, stylus.y - targetNode.y);
+    state.lastDeviation = deviation;
+
+    if (deviation <= reach) {
       targetNode.traced = true;
       targetNode.state = "completed";
       state.firstInteractionDone = true;
@@ -35,7 +48,8 @@
       if (state.nodes[state.nextNodeIndex]) {
         state.nodes[state.nextNodeIndex].state = "selected";
       }
-      state.score += 120;
+      const precisionBonus = Math.max(0, Math.round((reach - deviation) * 2));
+      state.score += 120 + precisionBonus;
       state.chimePulse = 1.0;
       emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
 
@@ -77,6 +91,7 @@
     tempCycle: 0, // -1 (contraction) .. +1 (expansion)
     chimePulse: 0,
     firstInteractionDone: false,
+    lastDeviation: null,
     player: {
       x: 220,
       y: H * 0.55,
@@ -239,8 +254,15 @@
       dx /= len;
       dy /= len;
     } else if (pointerDown && pointerPos) {
-      const pdx = pointerPos.x - state.player.x;
-      const pdy = pointerPos.y - state.player.y;
+      // Dragging the tracer over the miniature guide maps to the giant wall
+      let targetX = pointerPos.x;
+      let targetY = pointerPos.y;
+      if (pointerPos.x >= 16 && pointerPos.x <= 176 && pointerPos.y >= 40 && pointerPos.y <= H - 40) {
+        targetX = 240 + ((pointerPos.x - 32) / 128) * (W - 240);
+        targetY = ((pointerPos.y - 110) / (H - 180)) * H;
+      }
+      const pdx = targetX - state.player.x;
+      const pdy = targetY - state.player.y;
       const pdist = Math.hypot(pdx, pdy);
       if (pdist > 4) {
         dx = pdx / pdist;
@@ -335,6 +357,9 @@
     ctx.font = "600 11px Segoe UI, sans-serif";
     ctx.fillText("MINIATURE DESK", 36, 62);
     ctx.fillText(`SCALE: ${state.player.linkageScale.toFixed(2)}x`, 36, 80);
+    if (state.lastDeviation !== null) {
+      ctx.fillText(`DEV: ${state.lastDeviation.toFixed(1)}px`, 36, 98);
+    }
 
     // Miniature guide of the giant wall blueprint
     if (state.nodes.length > 0) {
@@ -428,18 +453,25 @@
     const blink = state.invulnTimer > 0 && Math.floor(state.invulnTimer * 12) % 2 === 0;
     if (blink) return;
 
-    // Pantograph linkage arm from miniature desk
+    const stylus = getScaledStylusPos();
+
+    // Fixed pivot & pantograph linkage arm
     ctx.beginPath();
-    ctx.moveTo(96, H * 0.5);
-    ctx.lineTo((96 + p.x) * 0.5, p.y - 36 * p.linkageScale);
-    ctx.lineTo(p.x, p.y);
+    ctx.arc(PIVOT.x, PIVOT.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#d4a656";
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(PIVOT.x, PIVOT.y);
+    ctx.lineTo((PIVOT.x + stylus.x) * 0.5, stylus.y - 36 * p.linkageScale);
+    ctx.lineTo(stylus.x, stylus.y);
     ctx.strokeStyle = p.tracing ? "#f2cf83" : "rgba(212, 166, 86, 0.7)";
     ctx.lineWidth = 3;
     ctx.stroke();
 
     // Stylus head
     ctx.beginPath();
-    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.arc(stylus.x, stylus.y, p.radius, 0, Math.PI * 2);
     ctx.fillStyle = p.tracing ? "#f2cf83" : "#d4a656";
     ctx.fill();
     ctx.strokeStyle = "#18120e";
