@@ -934,19 +934,4 @@
 
   // Initial static render before Start is clicked
   render();
-
-  globalThis.__G0665__ = {
-    state,
-    PIVOT,
-    LEVEL_CONFIGS,
-    getScaledStylusPos,
-    getCanvasPointerPos,
-    computeHazardState,
-    attemptTrace,
-    update,
-    resetStage,
-    resetGame,
-    clearHeldInputs,
-    toggleMute,
-  };
 })();

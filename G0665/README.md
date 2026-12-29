@@ -1,30 +1,24 @@
 # G0665 — Cuckoo Pantograph
 
-Single-screen 2D survival/precision game in a carved clockmaker's attic using HTML5 Canvas (`960 × 548`) and vanilla JS.
+Single-screen 2D HTML5 Canvas (`960 × 548`) & vanilla JS survival/precision game set in a carved clockmaker's attic.
+
+## Objective
+Coordinate pendulum-chime pantograph actions to trace miniature blueprints onto giant walls as ambient temperature cycles between **Expansion** and **Contraction** phases, while active unsynchronized cuckoo weights force rapid repositioning.
 
 ## Controls
 - `WASD` / `Arrow Keys` or `Pointer` drag — Move pantograph rig (dragging over the miniature desk maps to the giant wall)
 - `Space` or `Hold Click` — Engage brass stylus & trace selected blueprint node
 - `Q` / `E` — Fine-tune linkage scale (`0.70x` – `1.45x`)
 - `R` / `RETRY` — Clean reset of the current stage
-- `M` / `SOUND` — Toggle Web Audio mute
+- `M` / `SOUND: ON/OFF` — Toggle Web Audio mute
 
-## L1 & L2 Sequential Regression Results (Node `vm`)
+## Winning Steps
+1. **Level 1 (Intro)**: Click `START RIG`. Move the pantograph stylus onto the first glowing node (`Space` or `Hold Click` to trace) to clear the opening hint, then trace the second node (`2 / 2`) with no active cuckoo weights. Click `NEXT LEVEL`.
+2. **Level 2 (Attic Rig)**: Watch the 4 unsynchronized cuckoo weights cycle through **Warning** (amber dashed halo), **Active** (crimson, blocks checkpoints & damages stylus integrity on contact), and **Recovery** (muted, safe window). Reposition during warning/recovery windows to trace all `5 / 5` nodes within the `36.0s` thermal cycle limit while keeping integrity above `0 / 3`.
 
-| Check | Input / Scenario | Observed Result |
-| --- | --- | --- |
-| 1. Boundary: Pointer Clamping | `getCanvasPointerPos` at `(0, 0)` and `(999, 999)` on `480×274` rect at `(20, 10)` | Clamped to `{ x: 0, y: 0 }` and `{ x: 960, y: 548 }`. |
-| 2. Boundary: Linkage Scale | Hold `KeyQ` then `KeyE` for `2.0s` each | Clamped at `minScale: 0.7`, `maxScale: 1.45`. |
-| 3. Restart 1 (`KeyR` on L1) | Press `KeyR` after scaling | Reset L1: `lvl: 0`, `scale: 1`, `goal: "0 / 2"`. |
-| 4. L1 Sequential Win (Keyboard + Pointer) | `Space` on Node 0, `pointerdown` on Node 1 | `l1Win: "LEVEL 1 COMPLETE"`. |
-| 5. L2 Failure (Weight Integrity) | Click `#next-btn`, take 3 active weight hits | `title: "RIG JAMMED"`, `integrity: 0`, `"Reason: Unsynchronized cuckoo weights damaged the rig (0 / 3 integrity)."` |
-| 6. Restart 2 (`#retry-btn` on L2) | Click `#retry-btn` after L2 failure | Reset L2 only: `lvl: 1`, `integrity: 3`, `goal: "0 / 5"`, `gameOver: false`. |
-| 7. L2 Win | Trace all 5 L2 nodes within `36s` limit | `l2Win: "LEVEL 2 COMPLETE"`. |
-| 8. Restart 3 (`Play Again`) | Click `#start-btn` after L2 win | Restored L1 tutorial: `lvl: 0`, `nodes: 2`, `weights: 0`, `goal: "0 / 2"`. |
-| 9. Single Loop Guard | `requestAnimationFrame` count across all transitions | `rafCount: 1`. |
+## AI Assistance & Team Changes
+- Built iteratively with AI assistance across layout, pointer mapping, interactive object states, unified keyboard/pointer controls, Level 1 & Level 2 rules, 3-phase hazard timing, motion cues with `prefers-reduced-motion` support, Web Audio synthesis with mute toggle, and regression verification.
+- Debug/test exports (`globalThis.__G0665__`) were removed for the static release; all asset paths (`style.css`, `game.js`) are relative.
 
-### Regression Fixed
-- Cleared `state.player.traceLatch` immediately on `keyup` / `pointerup` (when neither `Space` nor `pointerDown` is held) so rapid keyboard-to-pointer transitions within the same frame do not drop the next trace input.
-
-### Unrun Checks
-- **Live Chrome DevTools visual & Web Audio playback check**: Not run in this environment because Chrome remote debugging (`DevToolsActivePort`) is not enabled; all DOM, canvas-coordinate, state, and Web Audio mock checks were verified via Node `vm`.
+## Open Issues
+- Live Chrome DevTools visual & Web Audio playback verification was not run in this environment because Chrome remote debugging (`DevToolsActivePort`) is not enabled; all state, collision, relative-path, and mocked Web Audio checks passed via Node.
