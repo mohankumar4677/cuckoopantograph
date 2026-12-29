@@ -66,20 +66,35 @@
     const maxY = H - 85;
 
     if (level === 0) {
-      nodes.push(
-        { x: 380, y: H * 0.58, traced: false, pulse: 0 },
-        { x: 700, y: H * 0.36, traced: false, pulse: Math.PI }
-      );
+      const opening = [
+        { x: 380, y: H * 0.58 },
+        { x: 700, y: H * 0.36 },
+      ];
+      opening.forEach((pos, idx) => {
+        nodes.push({
+          x: pos.x,
+          y: pos.y,
+          shape: { type: "circle", radius: 13 },
+          state: idx === 0 ? "selected" : "idle",
+          traced: false,
+          pulse: idx * Math.PI,
+          reset: { x: pos.x, y: pos.y, state: idx === 0 ? "selected" : "idle", traced: false },
+        });
+      });
     } else {
       for (let i = 0; i < count; i++) {
         const t = count === 1 ? 0.5 : i / (count - 1);
-        const x = marginX + t * usableW + (Math.random() - 0.5) * 44;
+        const x = Math.max(marginX, Math.min(W - 60, marginX + t * usableW + (Math.random() - 0.5) * 44));
         const y = minY + Math.random() * (maxY - minY);
+        const initState = i === 0 ? "selected" : "idle";
         nodes.push({
-          x: Math.max(marginX, Math.min(W - 60, x)),
+          x,
           y,
+          shape: { type: "circle", radius: 11 },
+          state: initState,
           traced: false,
           pulse: Math.random() * Math.PI * 2,
+          reset: { x, y, state: initState, traced: false },
         });
       }
     }
@@ -208,8 +223,12 @@
       const dist = Math.hypot(state.player.x - targetNode.x, state.player.y - targetNode.y);
       if (dist <= reach) {
         targetNode.traced = true;
+        targetNode.state = "completed";
         state.firstInteractionDone = true;
         state.nextNodeIndex += 1;
+        if (state.nodes[state.nextNodeIndex]) {
+          state.nodes[state.nextNodeIndex].state = "selected";
+        }
         state.score += 120;
         state.chimePulse = 1.0;
         emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
@@ -320,24 +339,27 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Nodes
-    state.nodes.forEach((n, idx) => {
-      const isCurrent = idx === state.nextNodeIndex;
+    // Nodes with distinct idle, selected, and completed states
+    state.nodes.forEach((n) => {
+      const r = n.shape ? n.shape.radius : 11;
       ctx.beginPath();
-      ctx.arc(n.x, n.y, isCurrent ? 13 : 9, 0, Math.PI * 2);
-      if (n.traced) {
+      ctx.arc(n.x, n.y, n.state === "selected" ? r + 2 : r, 0, Math.PI * 2);
+      if (n.state === "completed") {
         ctx.fillStyle = "#d4a656";
         ctx.fill();
-      } else if (isCurrent) {
-        ctx.fillStyle = "rgba(242, 207, 131, 0.25)";
+        ctx.strokeStyle = "#f2cf83";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else if (n.state === "selected") {
+        ctx.fillStyle = "rgba(242, 207, 131, 0.3)";
         ctx.fill();
         ctx.strokeStyle = "#f2cf83";
         ctx.lineWidth = 2.5;
         ctx.stroke();
       } else {
-        ctx.fillStyle = "rgba(104, 181, 216, 0.2)";
+        ctx.fillStyle = "rgba(104, 181, 216, 0.18)";
         ctx.fill();
-        ctx.strokeStyle = "rgba(104, 181, 216, 0.6)";
+        ctx.strokeStyle = "rgba(104, 181, 216, 0.65)";
         ctx.lineWidth = 1.5;
         ctx.stroke();
       }
