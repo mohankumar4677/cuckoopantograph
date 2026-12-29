@@ -18,9 +18,16 @@
   const H = canvas.height;
   const PIVOT = { x: 180, y: H * 0.5 };
 
+  const LEVEL2_CONSTRAINTS = {
+    activeWeights: true,
+    weightBlockRadius: 44,
+    stylusCollision: true,
+  };
+
   const LEVEL_CONFIGS = {
     0: {
       label: "LEVEL 1 // INTRO",
+      constraints: null,
       nodes: [
         { x: 380, y: H * 0.58 },
         { x: 700, y: H * 0.36 },
@@ -29,6 +36,7 @@
     },
     1: {
       label: "LEVEL 2 // ATTIC RIG",
+      constraints: LEVEL2_CONSTRAINTS,
       nodes: [
         { x: 310, y: H * 0.72 },
         { x: 430, y: H * 0.28 },
@@ -71,6 +79,18 @@
     const contactRadius = state.player.radius + nodeRadius;
     const deviation = Math.hypot(stylus.x - targetNode.x, stylus.y - targetNode.y);
     state.lastDeviation = deviation;
+
+    // Level 2 constraint: unsynchronized cuckoo weights block the checkpoint when near it
+    if (state.activeConstraints && state.activeConstraints.weightBlockRadius) {
+      const blocked = state.weights.some(
+        (w) => Math.hypot(w.x - targetNode.x, w.y - targetNode.y) < state.activeConstraints.weightBlockRadius
+      );
+      if (blocked) {
+        state.blockedReason = "Cuckoo weight blocking checkpoint";
+        return false;
+      }
+    }
+    state.blockedReason = null;
 
     if (deviation <= contactRadius) {
       targetNode.traced = true;
@@ -133,6 +153,8 @@
     firstInteractionDone: false,
     hudFrozen: false,
     pendingNextLevel: false,
+    activeConstraints: null,
+    blockedReason: null,
     lastDeviation: null,
     player: {
       x: 220,
@@ -152,6 +174,8 @@
 
   function spawnBlueprint(level) {
     const cfg = LEVEL_CONFIGS[level];
+    state.activeConstraints = cfg ? cfg.constraints : LEVEL2_CONSTRAINTS;
+    state.blockedReason = null;
     const nodes = [];
 
     if (cfg) {
@@ -343,11 +367,15 @@
       w.x = w.anchorX + Math.cos(w.phase * 0.7) * w.swayAmp;
 
       if (state.invulnTimer <= 0) {
-        const hitDist = Math.hypot(state.player.x - w.x, state.player.y - w.y);
+        const hitPos =
+          state.activeConstraints && state.activeConstraints.stylusCollision
+            ? getScaledStylusPos()
+            : state.player;
+        const hitDist = Math.hypot(hitPos.x - w.x, hitPos.y - w.y);
         if (hitDist < state.player.radius + w.radius - 3) {
           state.integrity -= 1;
           state.invulnTimer = 1.4;
-          emitParticles(state.player.x, state.player.y, "#d9534f", 18);
+          emitParticles(hitPos.x, hitPos.y, "#d9534f", 18);
           if (state.integrity <= 0) {
             triggerGameOver();
             return;
