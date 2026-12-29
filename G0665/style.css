@@ -79,13 +79,48 @@ body {
 
 #canvas-wrap {
   position: relative;
-  width: min(960px, 100%);
-  aspect-ratio: 960 / 580;
+  width: min(960px, 100%, calc((100vh - 140px) * 960 / 548));
+  aspect-ratio: 960 / 548;
   border-radius: 10px;
   overflow: hidden;
   border: 2px solid rgba(212, 166, 86, 0.45);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
   background: #1a1410;
+}
+
+#controls-bar {
+  width: min(960px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-panel);
+  border: 1px solid rgba(212, 166, 86, 0.35);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.bar-instructions {
+  line-height: 1.4;
+}
+
+#retry-btn {
+  cursor: pointer;
+  border: 1px solid rgba(212, 166, 86, 0.55);
+  border-radius: 6px;
+  padding: 6px 16px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--brass-bright);
+  background: #2c221b;
+  flex-shrink: 0;
+}
+
+#retry-btn:hover {
+  background: #3a2d24;
 }
 
 #game-canvas {

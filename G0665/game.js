@@ -6,6 +6,7 @@
 
   const overlay = document.getElementById("overlay");
   const startBtn = document.getElementById("start-btn");
+  const retryBtn = document.getElementById("retry-btn");
   const hudBlueprints = document.getElementById("hud-blueprints");
   const hudScore = document.getElementById("hud-score");
   const hudPhase = document.getElementById("hud-phase");
@@ -16,8 +17,17 @@
 
   const keys = new Set();
   let pointerDown = false;
+  let pointerPos = null;
   let rafId = null;
   let lastTime = 0;
+
+  function getCanvasPointerPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(W, ((e.clientX - rect.left) / rect.width) * W)),
+      y: Math.max(0, Math.min(H, ((e.clientY - rect.top) / rect.height) * H)),
+    };
+  }
 
   const state = {
     running: false,
@@ -162,6 +172,14 @@
       const len = Math.hypot(dx, dy);
       dx /= len;
       dy /= len;
+    } else if (pointerDown && pointerPos) {
+      const pdx = pointerPos.x - state.player.x;
+      const pdy = pointerPos.y - state.player.y;
+      const pdist = Math.hypot(pdx, pdy);
+      if (pdist > 4) {
+        dx = pdx / pdist;
+        dy = pdy / pdist;
+      }
     }
 
     state.player.x = Math.max(40, Math.min(W - 40, state.player.x + dx * speed * dt));
@@ -392,22 +410,33 @@
     keys.delete(e.code);
   });
 
-  canvas.addEventListener("pointerdown", () => {
+  canvas.addEventListener("pointerdown", (e) => {
     pointerDown = true;
+    pointerPos = getCanvasPointerPos(e);
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (pointerDown) {
+      pointerPos = getCanvasPointerPos(e);
+    }
   });
 
   window.addEventListener("pointerup", () => {
     pointerDown = false;
+    pointerPos = null;
   });
 
-  startBtn.addEventListener("click", () => {
+  function startOrRestart() {
     overlay.classList.add("hidden");
     resetGame();
     if (!rafId) {
       lastTime = performance.now();
       rafId = requestAnimationFrame(loop);
     }
-  });
+  }
+
+  startBtn.addEventListener("click", startOrRestart);
+  retryBtn.addEventListener("click", startOrRestart);
 
   // Initial static render before Start is clicked
   render();
