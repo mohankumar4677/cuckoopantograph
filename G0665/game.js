@@ -58,7 +58,7 @@
       state.chimePulse = 1.0;
       emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
 
-      if (state.nextNodeIndex >= state.nodes.length) {
+      if (state.nodes.length > 0 && state.nodes.every((n) => n.traced && n.state === "completed")) {
         const wasIntro = state.blueprintsCompleted === 0;
         state.blueprintsCompleted += 1;
         state.score += 350;
@@ -343,7 +343,7 @@
     const title = overlay.querySelector("h1");
     const subtitle = overlay.querySelector(".subtitle");
     title.textContent = "LEVEL 1 COMPLETE";
-    subtitle.innerHTML = `Two-node pantograph blueprint traced.<br><strong>Score:</strong> ${Math.floor(state.score)} &nbsp;|&nbsp; <strong>Time:</strong> ${state.time.toFixed(1)}s`;
+    subtitle.innerHTML = `Reason: All 2 pantograph nodes traced onto the attic wall.<br><strong>Score:</strong> ${Math.floor(state.score)} &nbsp;|&nbsp; <strong>Time:</strong> ${state.time.toFixed(1)}s`;
     startBtn.textContent = "NEXT LEVEL";
     overlay.classList.remove("hidden");
   }
@@ -357,7 +357,7 @@
     const title = overlay.querySelector("h1");
     const subtitle = overlay.querySelector(".subtitle");
     title.textContent = "RIG JAMMED";
-    subtitle.innerHTML = `Unsynchronized cuckoo weights blocked the route.<br><strong>Blueprints Traced:</strong> ${state.blueprintsCompleted} &nbsp;|&nbsp; <strong>Final Score:</strong> ${Math.floor(state.score)}`;
+    subtitle.innerHTML = `Reason: Unsynchronized cuckoo weights blocked the route.<br><strong>Blueprints Traced:</strong> ${state.blueprintsCompleted} &nbsp;|&nbsp; <strong>Final Score:</strong> ${Math.floor(state.score)}`;
     startBtn.textContent = "RESTART RIG";
     overlay.classList.remove("hidden");
   }
@@ -568,6 +568,10 @@
   window.addEventListener("keydown", (e) => {
     keys.add(e.code);
     if (e.code === "Space") e.preventDefault();
+    if (e.code === "KeyR") {
+      clearHeldInputs();
+      startOrRestart(false);
+    }
   });
 
   window.addEventListener("keyup", (e) => {
@@ -611,7 +615,10 @@
   }
 
   startBtn.addEventListener("click", () => startOrRestart(true));
-  retryBtn.addEventListener("click", () => startOrRestart(false));
+  retryBtn.addEventListener("click", () => {
+    clearHeldInputs();
+    startOrRestart(false);
+  });
 
   // Initial static render before Start is clicked
   render();
