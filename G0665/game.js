@@ -115,14 +115,23 @@
       emitParticles(targetNode.x, targetNode.y, "#f2cf83", 14);
       updateHud();
 
-      if (state.nodes.length > 0 && state.nodes.every((n) => n.traced && n.state === "completed")) {
+      const allNodesTraced =
+        state.nodes.length > 0 && state.nodes.every((n) => n.traced && n.state === "completed");
+      const withinTimeLimit =
+        !state.activeLimits || !state.activeLimits.timeLimit || state.levelTime <= state.activeLimits.timeLimit;
+      const hasIntegrity = state.integrity > 0;
+
+      if (allNodesTraced && withinTimeLimit && hasIntegrity && !state.gameOver && !state.resultShown) {
         const wasIntro = state.blueprintsCompleted === 0;
         state.blueprintsCompleted += 1;
         state.score += 350;
         if (wasIntro) {
           triggerLevelComplete();
         } else if (state.blueprintsCompleted === 2) {
-          triggerLevelComplete("LEVEL 2 COMPLETE", "All 5 attic pantograph nodes traced under thermal & weight limits.");
+          triggerLevelComplete(
+            "LEVEL 2 COMPLETE",
+            "All 5 attic pantograph nodes traced within thermal cycle and integrity limits."
+          );
         } else {
           spawnBlueprint(state.blueprintsCompleted);
           spawnWeights(state.blueprintsCompleted);
@@ -163,6 +172,7 @@
     firstInteractionDone: false,
     hudFrozen: false,
     pendingNextLevel: false,
+    resultShown: false,
     activeConstraints: null,
     activeLimits: null,
     levelTime: 0,
@@ -305,6 +315,8 @@
     state.running = true;
     state.gameOver = false;
     state.time = 0;
+    state.levelTime = 0;
+    state.tempCycle = 0;
     state.score = 0;
     state.blueprintsCompleted = 0;
     state.integrity = state.maxIntegrity;
@@ -313,6 +325,7 @@
     state.firstInteractionDone = false;
     state.hudFrozen = false;
     state.pendingNextLevel = false;
+    state.resultShown = false;
     state.particles = [];
     state.player.x = 180;
     state.player.y = H * 0.55;
@@ -427,7 +440,7 @@
           state.invulnTimer = 1.4;
           emitParticles(hitPos.x, hitPos.y, "#d9534f", 18);
           if (state.integrity <= 0) {
-            triggerGameOver();
+            triggerGameOver("Unsynchronized cuckoo weights damaged the rig (0 / 3 integrity).");
             return;
           }
         }
@@ -448,6 +461,8 @@
   }
 
   function triggerLevelComplete(heading = "LEVEL 1 COMPLETE", reason = "All 2 pantograph nodes traced onto the attic wall.") {
+    if (state.resultShown) return;
+    state.resultShown = true;
     updateHud();
     state.hudFrozen = true;
     state.running = false;
@@ -469,6 +484,8 @@
   }
 
   function triggerGameOver(reason = "Unsynchronized cuckoo weights blocked the route.") {
+    if (state.resultShown) return;
+    state.resultShown = true;
     updateHud();
     state.hudFrozen = true;
     state.running = false;
@@ -743,6 +760,7 @@
     clearHeldInputs();
     if (advanceNext && state.pendingNextLevel) {
       state.pendingNextLevel = false;
+      state.resultShown = false;
       state.hudFrozen = false;
       state.running = true;
       state.invulnTimer = 0;
